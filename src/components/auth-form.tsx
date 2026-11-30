@@ -3,6 +3,7 @@ import { useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Header } from './shell';
+import { safeNext } from '@/lib/connector-safety';
 type Mode='login'|'signup'|'reset'|'update-password';
 const titles:Record<Mode,string>={login:'Bienvenido de nuevo',signup:'Crea tu cuenta',reset:'Recupera tu acceso','update-password':'Tu nueva contraseña'};
 const actions:Record<Mode,string>={login:'Entrar',signup:'Crear cuenta',reset:'Enviar enlace','update-password':'Guardar contraseña'};
@@ -38,7 +39,7 @@ export function AuthForm({mode}:{mode:Mode}) {
    if(mode==='reset')setMessage('Si existe una cuenta con ese correo, recibirás un enlace para recuperar tu acceso.');
    else if(mode==='signup'&&data.requiresEmailConfirmation)setMessage('Revisa tu correo y confirma tu cuenta antes de entrar.');
    else if(mode==='update-password'){setMessage('Contraseña actualizada. Ya puedes entrar con tu nueva contraseña.');window.history.replaceState(null,'','/actualizar-password');}
-   else{const next=new URLSearchParams(window.location.search).get('next');router.replace(next==='/estudio'?next:'/estudio');}
+   else{const next=new URLSearchParams(window.location.search).get('next');router.replace(safeNext(next));}
   }catch(err){setError(err instanceof Error?err.message:'No se pudo conectar. Inténtalo de nuevo.');}finally{setBusy(false);}
  }
  return <><Header/><main className="auth card"><p className="eyebrow">TU ESPACIO DE AUDIO</p><h1>{titles[mode]}</h1><p>{mode==='reset'?'Te enviaremos un enlace para recuperar tu cuenta.':mode==='update-password'?'Elige una contraseña de al menos 8 caracteres.':'Separa voz e instrumental y guarda tus ideas.'}</p>
