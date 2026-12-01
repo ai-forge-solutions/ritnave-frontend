@@ -58,6 +58,25 @@ test.describe('remote MCP UI — mocked API, not live OAuth',()=>{
    await expect(page).toHaveURL(callback);expect(method).toBe('POST');expect(origin).toBe(new URL(test.info().project.use.baseURL!).origin);
   }
  });
+ test('expired and used server requests show recovery guidance, never generic configuration errors',async({page})=>{
+  for(const [status,message] of [[410,'Esta solicitud ha caducado. Inicia de nuevo la conexión desde Claude.'],[409,'La solicitud ya se utilizó. Inicia de nuevo la conexión desde Claude.']] as const){
+   await page.route('**/api/connectors/requests/servererror',r=>r.fulfill({status,json:{error:message}}));
+   await page.goto('/conectar/claude?request_id=servererror');
+   await expect(page.getByRole('alert').filter({hasText:message})).toHaveText(message);
+   await expect(page.getByRole('button',{name:'Autorizar acceso'})).toHaveCount(0);
+   await expect(page.getByRole('link',{name:'Integraciones',exact:true}).last()).toBeVisible();
+  }
+ });
+ test('native form errors from the real route render a readable recovery document',async({page})=>{
+  await page.goto('/conectar/claude');
+  await page.evaluate(()=>{
+   const form=document.createElement('form');form.method='post';form.action='/api/connectors/invalid';document.body.appendChild(form);form.submit();
+  });
+  await expect(page).toHaveURL(/\/api\/connectors\/invalid$/);
+  await expect(page.getByRole('heading',{name:'No se pudo completar la conexión'})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Volver a Integraciones'})).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('La solicitud no existe');
+ });
  test('expiry, invalid query and revoke failures are honest',async({page})=>{
   await page.route('**/api/connectors/requests/expired',r=>r.fulfill({json:{account:'ana@example.com',client_name:'Claude',scopes:['jobs:read'],expires_at:'2000-01-01T00:00:00Z'}}));
   await page.goto('/conectar/claude?request_id=expired');await expect(page.getByRole('button',{name:'Autorizar acceso'})).toBeDisabled();await expect(page.getByText(/Esta solicitud ha caducado/)).toBeVisible();

@@ -57,6 +57,29 @@ describe('remote OAuth bridge',()=>{
    const proxy=makeConnectorProxy({config,session,fetch:async()=>Response.json(data)});expect((await proxy(req('connections'),['connections'])).status).toBe(502);
   }
  });
+ it('explains expired and consumed consent to native browser forms instead of displaying JSON',async()=>{
+  for(const [status,copy] of [[410,'Esta solicitud ha caducado'],[409,'La solicitud ya se utilizó']] as const){
+   const proxy=makeConnectorProxy({config,session,fetch:async()=>new Response('private upstream body',{status})});
+   const request=req('requests/opaque/approve','POST');request.headers.set('Accept','text/html,application/xhtml+xml');
+   const response=await proxy(request,['requests','opaque','approve']);
+   expect(response.status).toBe(status);expect(response.headers.get('content-type')).toContain('text/html');
+   const body=await response.text();expect(body).toContain(copy);expect(body).toContain('desde Claude');expect(body).not.toContain('private upstream body');
+   expect(response.headers.get('cache-control')).toContain('no-store');expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  }
+ });
+ it('keeps actionable expiration messages in JSON for consent detail fetches',async()=>{
+  const proxy=makeConnectorProxy({config,session,fetch:async()=>new Response(null,{status:410})});
+  const response=await proxy(req('requests/opaque'),['requests','opaque']);
+  expect(response.status).toBe(410);expect((await response.json()).error).toContain('Esta solicitud ha caducado');
+ });
+ it('explains throttling and forwards only bounded numeric retry-after values',async()=>{
+  for(const retry of ['37','-1','malicious-header']){
+   const proxy=makeConnectorProxy({config,session,fetch:async()=>new Response('private',{status:429,headers:{'Retry-After':retry}})});
+   const response=await proxy(req('requests/opaque'),['requests','opaque']);
+   expect(response.status).toBe(429);expect((await response.json()).error).toContain('Demasiadas solicitudes');
+   expect(response.headers.get('retry-after')).toBe(retry==='37'?'37':null);
+  }
+ });
  it('fails honestly on upstream errors and never leaks response bodies or tokens',async()=>{
   const proxy=makeConnectorProxy({config,session,fetch:async()=>new Response('secret token',{status:503})});const response=await proxy(req('connections'),['connections']);expect(response.status).toBe(503);expect(await response.text()).not.toContain('secret token');
  });

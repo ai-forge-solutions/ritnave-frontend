@@ -11,7 +11,18 @@ export function makeConnectorProxy(deps:ProxyDeps) {
  return async(request:Request,path:string[]):Promise<Response>=>{
   let cookie:string|undefined;
   const headers=()=>new Headers({'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',...(cookie?{'Set-Cookie':cookie}:{})});
-  const fail=(status:number)=>Response.json({error:({400:'Solicitud no válida.',401:'Entra en tu cuenta para continuar.',403:'Origen o permiso no permitido.',404:'La solicitud no existe o ya no está disponible.',409:'La solicitud ya se utilizó o la cuenta ha cambiado. Inicia de nuevo la conexión.',410:'Esta solicitud ha caducado. Inicia de nuevo la conexión desde Claude.'} as Record<number,string>)[status]||'No se pudo completar la conexión. Reintenta; si persiste, comprueba la configuración del servicio.'},{status,headers:headers()});
+  const fail=(status:number,retryAfter?:string|null)=>{
+   const message=({400:'Solicitud no válida.',401:'Entra en tu cuenta para continuar.',403:'Origen o permiso no permitido.',404:'La solicitud no existe o ya no está disponible.',409:'La solicitud ya se utilizó o la cuenta ha cambiado. Inicia de nuevo la conexión desde Claude.',410:'Esta solicitud ha caducado. Inicia de nuevo la conexión desde Claude.',429:'Demasiadas solicitudes. Espera antes de volver a intentarlo.'} as Record<number,string>)[status]||'No se pudo completar la conexión. Reintenta; si persiste, comprueba la configuración del servicio.';
+   const h=headers();h.set('Vary','Accept');
+   if(status===429&&retryAfter&&/^\d{1,5}$/.test(retryAfter)&&Number(retryAfter)>0)h.set('Retry-After',retryAfter);
+   // Native forms need a readable recovery page, while detail fetches keep JSON.
+   // Only fixed application copy is interpolated, never upstream bodies or input.
+   if(request.method==='POST'&&request.headers.get('accept')?.includes('text/html')){
+    h.set('Content-Type','text/html; charset=utf-8');h.set('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");h.set('X-Frame-Options','DENY');
+    return new Response('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Conexión no completada · Ritnave</title><main><h1>No se pudo completar la conexión</h1><p role="alert">'+message+'</p><p><a href="/integraciones">Volver a Integraciones</a></p></main></html>',{status,headers:h});
+   }
+   return Response.json({error:message},{status,headers:h});
+  };
   try {
    const config=deps.config();
    if(request.method!=='GET'&&(request.headers.get('origin')!==config.appOrigin||request.headers.get('sec-fetch-site')==='cross-site'))return fail(403);
@@ -38,7 +49,7 @@ export function makeConnectorProxy(deps:ProxyDeps) {
     if(fields.get('account')!==session.user.email)return fail(409);
    }
    const upstream=await deps.fetch(config.apiUrl+'/oauth/'+path.join('/'),{method:request.method,headers:{Authorization:'Bearer '+session.idToken},cache:'no-store',redirect:'error',signal:AbortSignal.any([request.signal,AbortSignal.timeout(20000)])});
-   if(!upstream.ok)return fail([400,401,403,404,409,410,429].includes(upstream.status)?upstream.status:503);
+   if(!upstream.ok)return fail([400,401,403,404,409,410,429].includes(upstream.status)?upstream.status:503,upstream.headers.get('retry-after'));
    if(revoke){if(upstream.status!==204)return fail(502);return new Response(null,{status:204,headers:headers()});}
    const data=await upstream.json();
    if(consent){const callback=safeCallback(data.redirect_url);if(!callback)return fail(502);const h=headers();h.set('Location',callback);return new Response(null,{status:303,headers:h});}

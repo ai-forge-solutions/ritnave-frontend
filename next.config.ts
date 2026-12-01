@@ -1,5 +1,12 @@
 import type { NextConfig } from 'next';
 const config: NextConfig = {
+  // Netlify's CONTEXT/DEPLOY_PRIME_URL and TOML env are build-only. Pin only
+  // public routing for previews; never include Firebase keys/session secrets.
+  env: process.env.CONTEXT === 'deploy-preview' ? {
+    RITNAVE_BUILD_CONTEXT: 'deploy-preview',
+    RITNAVE_PREVIEW_ORIGIN: process.env.DEPLOY_PRIME_URL ?? '',
+    RITNAVE_API_URL: 'https://ritnave-api-dev-3snjl7fo5a-ew.a.run.app',
+  } : {},
  output: 'standalone', poweredByHeader: false, allowedDevOrigins: ['127.0.0.1', 'localhost'],
  async headers(){return ['/conectar/:path*','/integraciones'].map(source=>({source,headers:[
   {key:'X-Frame-Options',value:'DENY'},
