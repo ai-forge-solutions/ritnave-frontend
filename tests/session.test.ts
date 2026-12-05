@@ -40,6 +40,22 @@ describe('server config', () => {
     try { getConfig(); } catch (e) { expect(errorResponse(e).status).toBe(503); }
     expect(await errorResponse(new Error('secret')).text()).not.toContain('secret');
   });
+  it('fails closed when a Netlify deploy preview inherits a non-development API', () => {
+    vi.stubEnv('CONTEXT','deploy-preview');
+    vi.stubEnv('DEPLOY_PRIME_URL','https://deploy-preview-4--ritnave.netlify.app');
+    vi.stubEnv('APP_ORIGIN','https://ritnave.netlify.app');
+    expect(getConfig).toThrow();
+    vi.stubEnv('RITNAVE_API_URL','https://ritnave-api-dev-3snjl7fo5a-ew.a.run.app');
+    expect(getConfig().appOrigin).toBe('https://deploy-preview-4--ritnave.netlify.app');
+    expect(getConfig().apiUrl).toBe('https://ritnave-api-dev-3snjl7fo5a-ew.a.run.app');
+  });
+  it('rejects missing or unexpected Netlify preview origins', () => {
+    vi.stubEnv('CONTEXT','deploy-preview');
+    vi.stubEnv('RITNAVE_API_URL','https://ritnave-api-dev-3snjl7fo5a-ew.a.run.app');
+    for(const url of ['', 'https://attacker.example', 'https://deploy-preview-4--ritnave.netlify.app/path']){
+      vi.stubEnv('DEPLOY_PRIME_URL',url);expect(getConfig).toThrow();
+    }
+  });
   it('rejects invalid secret, unsafe origins and API paths', () => {
     for (const [key,value] of [['SESSION_SECRET','bad'],['APP_ORIGIN','http://app.example'],['RITNAVE_API_URL','https://api.example/path']]) {
       const original = process.env[key]; vi.stubEnv(key,value); expect(getConfig).toThrow(); vi.stubEnv(key,original!);
